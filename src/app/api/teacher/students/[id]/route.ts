@@ -7,6 +7,8 @@ import {
   ownedStudent,
   studentUpdateSchema,
   deleteStudentCompletely,
+  isSharedStudent,
+  detachStudent,
 } from "@/lib/teacherStudents";
 
 export const runtime = "nodejs";
@@ -133,7 +135,7 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
   return NextResponse.json({ id: params.id });
 }
 
-// DELETE: حذف نهائي لحساب الطالب وكل بياناته. (المدرّس المُنشئ فقط، بصلاحية الإدارة.)
+// DELETE: حذف نهائي لحساب الطالب وكل بياناته (أو فصله إن كان مشتركاً). (المدرّس المُنشئ فقط، بصلاحية الإدارة.)
 export async function DELETE(_req: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
   const session = await getTeacherSession();
@@ -148,6 +150,12 @@ export async function DELETE(_req: Request, props: { params: Promise<{ id: strin
   }
   if (!(await ownedStudent(session.sub, params.id))) {
     return NextResponse.json({ error: "الطالب غير موجود" }, { status: 404 });
+  }
+
+  // طالب مشترك مع مدرّس آخر: لا يُحذف (فيه نتائجه عنده)، بل يُفصَل عن هذا المدرّس فقط.
+  if (await isSharedStudent(session.sub, params.id)) {
+    await detachStudent(session.sub, params.id);
+    return NextResponse.json({ ok: true, detached: true });
   }
 
   await deleteStudentCompletely(params.id);

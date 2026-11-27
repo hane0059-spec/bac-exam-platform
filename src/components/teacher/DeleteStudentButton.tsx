@@ -38,7 +38,8 @@ export default function DeleteStudentButton({
       <p className="text-sm text-ink/60">
         يحذف حساب <span className="font-medium">{studentName}</span> وكل بياناته
         نهائياً (الجلسات والدرجات والإجابات والإسنادات)، ويحرّر مقعداً من حدّ
-        اشتراكك. لا يمكن التراجع.
+        اشتراكك. لا يمكن التراجع. أمّا إن كان للطالب مدرّس آخر فلا يُحذف حسابه ولا
+        نتائجه، بل يُزال من قائمتك فقط، ويصير تعديل بياناته وكلمة سرّه عند المدير.
       </p>
       {error && <p className="text-sm text-red-600">{error}</p>}
       {!confirming ? (

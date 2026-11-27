@@ -15,6 +15,7 @@ import {
   nextStudentCode,
   remainingStudentQuota,
   withStudentCreateLock,
+  countTeacherStudents,
 } from "@/lib/teacherStudents";
 import { getFieldDefs, validateAndClean } from "@/lib/customFields";
 
@@ -70,9 +71,7 @@ export async function POST(req: Request) {
     select: { isIndependent: true, studentLimit: true },
   });
   if (profile?.isIndependent && profile.studentLimit != null) {
-    const current = await prisma.user.count({
-      where: { role: "STUDENT", createdById: session.sub },
-    });
+    const current = await countTeacherStudents(session.sub);
     if (current >= profile.studentLimit) {
       return NextResponse.json(
         {

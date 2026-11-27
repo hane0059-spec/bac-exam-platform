@@ -5,6 +5,64 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { withAdvisoryLock } from "@/lib/dbLock";
 
+/** «طلاب المدرّس»: من أنشأهم، أو المسجَّلون عنده تسجيلاً فعّالاً (ومنهم المضافون برمزهم). */
+export function teacherStudentWhere(teacherId: string): Prisma.UserWhereInput[] {
+  return [
+    { createdById: teacherId },
+    { studentEnrollments: { some: { teacherId, isActive: true } } },
+  ];
+}
+
+/** عدد طلاب المدرّس (أساس حدّ الاشتراك): المضاف برمزه يُحسَب كالمُنشأ. */
+export function countTeacherStudents(
+  teacherId: string,
+  db: Prisma.TransactionClient | typeof prisma = prisma
+): Promise<number> {
+  return db.user.count({ where: { role: "STUDENT", OR: teacherStudentWhere(teacherId) } });
+}
+
+/** الطالب مشترك مع مدرّس آخر: مسجَّل عنده، أو مُسنَد له اختباره، أو أدّاه. */
+export function sharedWithOthersWhere(teacherId: string): Prisma.UserWhereInput[] {
+  return [
+    { studentEnrollments: { some: { teacherId: { not: teacherId } } } },
+    { assignments: { some: { quiz: { creatorId: { not: teacherId } } } } },
+    { examSessions: { some: { quiz: { creatorId: { not: teacherId } } } } },
+  ];
+}
+
+export async function isSharedStudent(teacherId: string, studentId: string): Promise<boolean> {
+  const n = await prisma.user.count({
+    where: { id: studentId, OR: sharedWithOthersWhere(teacherId) },
+  });
+  return n > 0;
+}
+
+/**
+ * «إزالة من قائمتي» دون حذف الحساب: يُلغى تسجيله عند المدرّس وإسناداته التي لم يؤدِّها، ويُفصَل إن كان منشئه.
+ * الحساب ونتائجه (عند هذا المدرّس وغيره) تبقى.
+ */
+export async function detachStudent(teacherId: string, studentId: string) {
+  const taken = await prisma.examSession.findMany({
+    where: { studentId, quiz: { creatorId: teacherId } },
+    select: { quizId: true },
+  });
+  await prisma.$transaction([
+    prisma.studentEnrollment.deleteMany({ where: { studentId, teacherId } }),
+    prisma.quizAssignment.deleteMany({
+      where: {
+        studentId,
+        quiz: { creatorId: teacherId },
+        quizId: { notIn: taken.map((t) => t.quizId) },
+      },
+    }),
+    // ملاحظات المُنشئ خاصّة به فتُمحى مع فصله.
+    prisma.user.updateMany({
+      where: { id: studentId, createdById: teacherId },
+      data: { createdById: null, creatorNotes: null },
+    }),
+  ]);
+}
+
 /** يُعيد الطالب إن كان من إنشاء هذا المدرّس فقط، وإلا null. */
 export async function ownedStudent(teacherId: string, studentId: string) {
   const student = await prisma.user.findUnique({ where: { id: studentId } });
@@ -75,9 +133,7 @@ export async function remainingStudentQuota(
     select: { isIndependent: true, studentLimit: true },
   });
   if (!profile?.isIndependent || profile.studentLimit == null) return undefined;
-  const current = await db.user.count({
-    where: { role: "STUDENT", createdById: teacherId },
-  });
+  const current = await countTeacherStudents(teacherId, db);
   return Math.max(0, profile.studentLimit - current);
 }
 

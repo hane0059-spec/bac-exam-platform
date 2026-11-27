@@ -5,7 +5,8 @@
 // فيعيد المستدعي الطلب (كل خطوة تُكمَل لتبقى القاعدة متّسقة، والأخطاء الجزئية آمنة لإعادة التشغيل).
 // الحراسة (دور المستدعي/عزل المؤسّسة/ليس النفس ولا المدير العام) مسؤوليّة المستدعي.
 import { prisma } from "@/lib/prisma";
-import { deleteStudentCompletely } from "@/lib/teacherStudents";
+import { deleteStudentCompletely, isSharedStudent, sharedWithOthersWhere } from "@/lib/teacherStudents";
+import { LINK_PREFIX } from "@/lib/linkRequestShared";
 
 /** هل طابق النصّ المكتوب اسم الحساب (الاسم الأول + الكنية) مع تجاهل تكرار/اختلاف الفراغات فقط؟ */
 export function purgeConfirmMatches(typed: string, firstName: string, lastName: string): boolean {
@@ -41,7 +42,7 @@ export async function teacherPurgePreview(teacherId: string): Promise<PurgePrevi
   const sharedWhere = {
     createdById: teacherId,
     role: "STUDENT" as const,
-    studentEnrollments: { some: { isActive: true, teacherId: { not: teacherId } } },
+    OR: sharedWithOthersWhere(teacherId),
   };
   const [
     studentsAll, studentsShared, quizGroups, sessionsOnQuizzes, qTotal, qHidden, enrichPrivate, enrichPublic, foreignNodes,
@@ -128,15 +129,12 @@ export async function runTeacherPurge(teacherId: string, actorId: string, budget
     const batch = await prisma.user.findMany({
       where: { createdById: teacherId, role: "STUDENT" },
       take: 20,
-      select: {
-        id: true,
-        studentEnrollments: { where: { isActive: true, teacherId: { not: teacherId } }, select: { id: true }, take: 1 },
-      },
+      select: { id: true },
     });
     if (batch.length === 0) break;
     for (const s of batch) {
       if (timeUp()) return { done: false, progress };
-      if (s.studentEnrollments.length > 0) {
+      if (await isSharedStudent(teacherId, s.id)) {
         await prisma.user.update({ where: { id: s.id }, data: { createdById: null } });
         progress.detachedStudents++;
       } else {
@@ -184,6 +182,8 @@ export async function runTeacherPurge(teacherId: string, actorId: string, budget
     prisma.enrichmentFile.deleteMany({ where: { teacherId } }),
     // المعتمَد العامّ الذي رفعه يبقى منشوراً: تُنقل ملكية الرفع للمدير المنفِّذ (وsourceTeacherId يُصفَّر تلقائياً).
     prisma.enrichmentFile.updateMany({ where: { uploadedById: teacherId }, data: { uploadedById: actorId } }),
+    // طلبات إضافة الطلاب التي أرسلها (مفتاحها يحوي معرّفه).
+    prisma.appSetting.deleteMany({ where: { key: { startsWith: LINK_PREFIX, contains: `:${teacherId}:` } } }),
     prisma.annotation.deleteMany({ where: { authorId: teacherId } }),
     prisma.attachment.deleteMany({ where: { uploadedById: teacherId } }),
     prisma.teacherSubject.deleteMany({ where: { teacherId } }),

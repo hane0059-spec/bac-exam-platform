@@ -119,9 +119,6 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
       { status: 403 }
     );
   }
-  if (!(await ownedStudent(session.sub, params.id))) {
-    return NextResponse.json({ error: "الطالب غير موجود" }, { status: 404 });
-  }
   let raw: unknown;
   try {
     raw = await req.json();

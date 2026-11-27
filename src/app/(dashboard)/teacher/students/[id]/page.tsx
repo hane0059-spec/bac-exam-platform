@@ -7,6 +7,7 @@ import { redirect, notFound } from "next/navigation";
 import { getSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { roleLabel } from "@/lib/gender";
+import AddedStudentPanel from "@/components/teacher/AddedStudentPanel";
 import { teacherCanManageStudents } from "@/lib/teacher";
 import DashboardShell from "@/components/DashboardShell";
 import StudentAssignQuiz, {
@@ -39,7 +40,7 @@ export default async function TeacherStudentPage(
       studentProfile: { include: { gradeLevel: { select: { name: true } } } },
       studentEnrollments: {
         where: { teacherId: session.sub, isActive: true },
-        select: { subjectId: true, subject: { select: { name: true } } },
+        select: { subjectId: true, groupName: true, subject: { select: { name: true } } },
       },
     },
   });
@@ -140,7 +141,7 @@ export default async function TeacherStudentPage(
               </p>
             )}
           </div>
-          {canManage && (
+          {canManage && student.createdById === session.sub && (
             <Link
               href={`/teacher/students/${student.id}/edit`}
               className="rounded-xl border border-primary px-4 py-2 text-sm font-medium text-primary hover:bg-primary-light"
@@ -150,6 +151,18 @@ export default async function TeacherStudentPage(
           )}
         </div>
       </div>
+
+      {canManage && student.createdById !== session.sub && (
+        <AddedStudentPanel
+          studentId={student.id}
+          studentName={studentName}
+          enrollments={student.studentEnrollments.map((e) => ({
+            subjectId: e.subjectId,
+            subjectName: e.subject.name,
+            groupName: e.groupName ?? "",
+          }))}
+        />
+      )}
 
       <StudentAssignQuiz
         studentId={student.id}

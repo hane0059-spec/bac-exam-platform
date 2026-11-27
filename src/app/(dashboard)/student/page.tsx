@@ -7,6 +7,8 @@ import StatBar from "@/components/StatBar";
 import IconBadge from "@/components/IconBadge";
 import { listStudentQuizzes } from "@/lib/exam";
 import { enrichmentTeacherIdsForStudent } from "@/lib/enrichment";
+import LinkRequests from "@/components/student/LinkRequests";
+import { listStudentLinkRequests } from "@/lib/linkRequest";
 
 export const dynamic = "force-dynamic";
 
@@ -37,8 +39,11 @@ export default async function StudentDashboard() {
         )
       : null;
 
+  const linkRequests = await listStudentLinkRequests(session.sub);
+
   return (
     <DashboardShell session={session}>
+      <LinkRequests requests={linkRequests} />
       <StatBar
         stats={[
           { label: "اختبارات مُسنَدة", value: active.length, icon: "book" },

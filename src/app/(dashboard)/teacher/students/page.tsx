@@ -9,6 +9,9 @@ import { teacherCanManageStudents } from "@/lib/teacher";
 import DashboardShell from "@/components/DashboardShell";
 import UserSearchBox from "@/components/admin/UserSearchBox";
 import ResetAndPrintButton from "@/components/teacher/ResetAndPrintButton";
+import LinkStudentPanel from "@/components/teacher/LinkStudentPanel";
+import { listTeacherLinkRequests } from "@/lib/linkRequest";
+import { countTeacherStudents, teacherStudentWhere } from "@/lib/teacherStudents";
 import { getBranding } from "@/lib/branding";
 import type { Prisma } from "@prisma/client";
 
@@ -48,14 +51,11 @@ export default async function TeacherStudentsPage(
 
   const q = (searchParams.q ?? "").trim();
 
-  // طلاب المدرّس: من إنشائه أو المسجّلين معه. عند البحث نشمل الجميع ضمن نطاقه.
-  const scopeOr: Prisma.UserWhereInput[] = [
-    { createdById: session.sub },
-    { studentEnrollments: { some: { teacherId: session.sub, isActive: true } } },
-  ];
+  // طلاب المدرّس: من إنشائه أو المسجّلين معه (ومنهم المضافون برمزهم).
+  const scopeOr = teacherStudentWhere(session.sub);
   const where: Prisma.UserWhereInput = q
     ? { role: "STUDENT", AND: [{ OR: scopeOr }, { OR: searchConditions(q) }] }
-    : { role: "STUDENT", createdById: session.sub };
+    : { role: "STUDENT", OR: scopeOr };
 
   const [students, canManage, profile, createdCount, branding] = await Promise.all([
     prisma.user.findMany({
@@ -75,9 +75,19 @@ export default async function TeacherStudentsPage(
       where: { userId: session.sub },
       select: { isIndependent: true, studentLimit: true },
     }),
-    prisma.user.count({ where: { role: "STUDENT", createdById: session.sub } }),
+    countTeacherStudents(session.sub),
     getBranding(),
   ]);
+  const [linkSubjects, linkRequests] = canManage
+    ? await Promise.all([
+        prisma.subject.findMany({
+          where: { teacherSubjects: { some: { teacherId: session.sub } } },
+          orderBy: { name: "asc" },
+          select: { id: true, name: true, gradeLevel: { select: { name: true } } },
+        }),
+        listTeacherLinkRequests(session.sub),
+      ])
+    : [[], []];
   // مدرّس مستقلّ: حصّة الطلاب حسب الاشتراك.
   const quota =
     profile?.isIndependent && profile.studentLimit != null
@@ -85,6 +95,7 @@ export default async function TeacherStudentsPage(
       : null;
   const quotaFull = quota != null && quota.used >= quota.limit;
 
+  const teacherId = session.sub;
   type Row = (typeof students)[number];
   function renderCard(s: Row) {
     return (
@@ -101,6 +112,11 @@ export default async function TeacherStudentsPage(
             <span className="text-xs text-ink/40">
               {roleLabel("STUDENT", s.gender)} • {s.studentProfile?.studentCode}
             </span>
+            {s.createdById !== teacherId && (
+              <span className="rounded-full bg-primary-light px-2 py-0.5 text-xs text-primary-dark">
+                مضاف
+              </span>
+            )}
             {!s.isActive && (
               <span className="rounded-full bg-ink/10 px-2 py-0.5 text-xs text-ink/50">
                 موقوف
@@ -226,6 +242,13 @@ export default async function TeacherStudentsPage(
         placeholder="ابحث في طلابك بالاسم أو الرمز أو البريد أو الهاتف"
       />
 
+      {canManage && (
+        <LinkStudentPanel
+          subjects={linkSubjects.map((s) => ({ id: s.id, name: `${s.name} — ${s.gradeLevel.name}` }))}
+          requests={linkRequests}
+        />
+      )}
+
       {!canManage && (
         <p className="mb-4 rounded-xl bg-gold/10 p-3 text-sm text-gold">
           إدارة الطلاب (إضافة/تعديل) يفعّلها لك مدير المؤسّسة عند الطلب. يمكنك
@@ -245,7 +268,7 @@ export default async function TeacherStudentsPage(
             ? "لا طلاب مطابقون."
             : canManage
             ? "لا طلاب بعد. أنشئ حساب طالبك الأول وسجّله في مادتك."
-            : "لا طلاب من إنشائك."}
+            : "لا طلاب لديك بعد."}
         </div>
       ) : q ? (
         <div className="space-y-3">{students.map((s) => renderCard(s))}</div>
@@ -275,12 +298,12 @@ export default async function TeacherStudentsPage(
                     <div className="space-y-2 border-t border-line p-3">
                       {sub.groups.length === 1 && sub.groups[0].name === NO_GROUP ? (
                         <>
-                          {canManage && sub.subjectId && (
+                          {canManage && sub.subjectId && sub.groups[0].students.some((x) => x.createdById === session.sub) && (
                             <ResetAndPrintButton
                               subjectId={sub.subjectId}
                               subjectName={sub.name}
                               groupName=""
-                              count={sub.groups[0].students.length}
+                              count={sub.groups[0].students.filter((x) => x.createdById === session.sub).length}
                               brandName={branding.name}
                               teacherName={`${session.firstName} ${session.lastName}`}
                             />
@@ -301,12 +324,12 @@ export default async function TeacherStudentsPage(
                                 </span>
                               </summary>
                               <div className="space-y-2 border-t border-line p-2">
-                                {canManage && sub.subjectId && (
+                                {canManage && sub.subjectId && grp.students.some((x) => x.createdById === session.sub) && (
                                   <ResetAndPrintButton
                                     subjectId={sub.subjectId}
                                     subjectName={sub.name}
                                     groupName={grp.name === NO_GROUP ? "" : grp.name}
-                                    count={grp.students.length}
+                                    count={grp.students.filter((x) => x.createdById === session.sub).length}
                                     brandName={branding.name}
                                     teacherName={`${session.firstName} ${session.lastName}`}
                                   />
