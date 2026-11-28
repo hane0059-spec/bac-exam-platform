@@ -105,7 +105,7 @@ export default function AdminEnrollmentManager({
       )}
 
       {teachers.length === 0 ? (
-        <p className="text-sm text-ink/50">لا مدرّسون في مؤسّسة الطالب.</p>
+        <p className="text-sm text-ink/50">لا يوجد مدرّسون متاحون لتسجيل الطالب.</p>
       ) : (
         <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
           <select

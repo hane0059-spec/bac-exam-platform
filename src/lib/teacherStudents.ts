@@ -63,6 +63,50 @@ export async function detachStudent(teacherId: string, studentId: string) {
   ]);
 }
 
+/** يسجّل الطالب في مادة المدرّس، أو يعيد تفعيل تسجيل سابق. */
+export async function enrollStudent(
+  db: Prisma.TransactionClient | typeof prisma,
+  studentId: string,
+  teacherId: string,
+  subjectId: string,
+  academicYear: string,
+  groupName: string | null
+) {
+  const prior = await db.studentEnrollment.findFirst({ where: { studentId, teacherId, subjectId } });
+  if (prior) {
+    await db.studentEnrollment.update({
+      where: { id: prior.id },
+      data: { isActive: true, ...(groupName ? { groupName } : {}) },
+    });
+  } else {
+    await db.studentEnrollment.create({
+      data: { studentId, teacherId, subjectId, academicYear, groupName },
+    });
+  }
+}
+
+/**
+ * تسجيل طالب موجود عند مدرّس مع فرض حدّ طلابه (لا يُحسب من هو طالبه أصلاً)، تحت قفل إنشاء الطلاب نفسه.
+ * `false` = بلغ المدرّس حدّه. الحراسة (من يسمح له) على المستدعي.
+ */
+export async function enrollWithinLimit(
+  studentId: string,
+  teacherId: string,
+  subjectId: string,
+  groupName: string | null
+): Promise<boolean> {
+  const academicYear = await academicYearFor(teacherId, subjectId);
+  return withStudentCreateLock(async (tx) => {
+    const mine = await tx.user.count({ where: { id: studentId, OR: teacherStudentWhere(teacherId) } });
+    if (mine === 0) {
+      const left = await remainingStudentQuota(teacherId, tx);
+      if (left !== undefined && left < 1) return false;
+    }
+    await enrollStudent(tx, studentId, teacherId, subjectId, academicYear, groupName);
+    return true;
+  });
+}
+
 /** يُعيد الطالب إن كان من إنشاء هذا المدرّس فقط، وإلا null. */
 export async function ownedStudent(teacherId: string, studentId: string) {
   const student = await prisma.user.findUnique({ where: { id: studentId } });

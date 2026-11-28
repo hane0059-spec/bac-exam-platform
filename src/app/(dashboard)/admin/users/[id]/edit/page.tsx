@@ -10,6 +10,7 @@ import DeleteUserButton from "@/components/admin/DeleteUserButton";
 import TeacherLifecyclePanel from "@/components/admin/TeacherLifecyclePanel";
 import TeacherPurgePanel from "@/components/admin/TeacherPurgePanel";
 import TeacherResetCardButton from "@/components/admin/TeacherResetCardButton";
+import AdminAddStudentToTeacher from "@/components/admin/AdminAddStudentToTeacher";
 import { getAdminContext } from "@/lib/admin";
 import { getBranding } from "@/lib/branding";
 
@@ -98,6 +99,14 @@ export default async function EditUserPage(
           initial={initial}
           canManageAdmins={canManageAdmins}
         />
+        {user.role === "TEACHER" && user.isActive && (
+          <AdminAddStudentToTeacher
+            teacherId={user.id}
+            subjects={subjects
+              .filter((s) => user.teacherSubjects.some((t) => t.subjectId === s.id))
+              .map((s) => ({ id: s.id, name: `${s.name} — ${s.gradeLevel.name}` }))}
+          />
+        )}
         <PasswordResetForm endpoint={`/api/admin/users/${user.id}/password`} />
         {/* بطاقة دخول (كلمة عشوائية + QR): للمدرّسين فقط، كحال بطاقة الطالب. */}
         {user.role === "TEACHER" && (

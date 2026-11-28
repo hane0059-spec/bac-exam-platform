@@ -36,14 +36,16 @@ export default async function AdminEditStudentPage(
       select: { id: true, name: true },
       orderBy: { orderNum: "asc" },
     }),
-    // مدرّسو مؤسّسة الطالب مع موادّهم.
+    // مدرّسو مؤسّسة الطالب مع موادّهم (والمدير العام: كل المدرّسين الفعّالين).
     prisma.user.findMany({
-      where: { role: "TEACHER", schoolId: student.schoolId },
+      where: ctx.isSuper ? { role: "TEACHER", isActive: true } : { role: "TEACHER", schoolId: student.schoolId },
       orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
       select: {
         id: true,
         firstName: true,
         lastName: true,
+        schoolId: true,
+        school: { select: { name: true } },
         teacherSubjects: {
           select: { subject: { select: { id: true, name: true } } },
         },
@@ -60,12 +62,18 @@ export default async function AdminEditStudentPage(
   ]);
 
   // إزالة تكرار مواد المدرّس.
-  const teacherOpts = teachers.map((t) => {
+  // مدرّسو مؤسّسة الطالب أولاً، ثم غيرهم مع اسم مؤسّستهم.
+  const sorted = [...teachers].sort(
+    (a, b) => Number(a.schoolId !== student.schoolId) - Number(b.schoolId !== student.schoolId)
+  );
+  const teacherOpts = sorted.map((t) => {
     const seen = new Map<string, string>();
     for (const ts of t.teacherSubjects) seen.set(ts.subject.id, ts.subject.name);
     return {
       id: t.id,
-      name: `${t.firstName} ${t.lastName}`,
+      name:
+        `${t.firstName} ${t.lastName}` +
+        (t.schoolId !== student.schoolId && t.school ? ` — ${t.school.name}` : ""),
       subjects: [...seen].map(([id, name]) => ({ id, name })),
     };
   });

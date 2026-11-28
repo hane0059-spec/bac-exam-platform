@@ -5,7 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getAdminContext } from "@/lib/admin";
 import { teacherTeachesSubject } from "@/lib/teacher";
-import { academicYearFor } from "@/lib/teacherStudents";
+import { enrollWithinLimit } from "@/lib/teacherStudents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,7 +34,7 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
   const params = await props.params;
   const sc = await studentInScope(params.id);
   if ("error" in sc) return sc.error;
-  const { student } = sc;
+  const { ctx, student } = sc;
 
   let raw: unknown;
   try {
@@ -47,37 +47,22 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
     return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
   const { teacherId, subjectId } = parsed.data;
 
-  // المدرّس ضمن مؤسّسة الطالب نفسها ويدرّس المادة.
+  // المدرّس ضمن مؤسّسة الطالب (إلا المدير العام فيسجّل عند أيّ مدرّس) ويدرّس المادة.
   const teacher = await prisma.user.findUnique({
     where: { id: teacherId },
     select: { role: true, schoolId: true },
   });
-  if (!teacher || teacher.role !== "TEACHER" || teacher.schoolId !== student.schoolId)
+  if (!teacher || teacher.role !== "TEACHER" || (!ctx.isSuper && teacher.schoolId !== student.schoolId))
     return NextResponse.json({ error: "مدرّس غير صالح" }, { status: 400 });
   if (!(await teacherTeachesSubject(teacherId, subjectId)))
     return NextResponse.json({ error: "المدرّس لا يدرّس هذه المادة" }, { status: 400 });
 
-  const existing = await prisma.studentEnrollment.findFirst({
-    where: { studentId: student.id, teacherId, subjectId },
-    select: { id: true, isActive: true },
-  });
-  if (existing) {
-    if (!existing.isActive)
-      await prisma.studentEnrollment.update({
-        where: { id: existing.id },
-        data: { isActive: true },
-      });
-    return NextResponse.json({ ok: true });
+  if (!(await enrollWithinLimit(student.id, teacherId, subjectId, null))) {
+    return NextResponse.json(
+      { error: "بلغ المدرّس حدّ طلابه — ارفع الحدّ من صفحة حسابه أولاً." },
+      { status: 409 }
+    );
   }
-
-  await prisma.studentEnrollment.create({
-    data: {
-      studentId: student.id,
-      teacherId,
-      subjectId,
-      academicYear: await academicYearFor(teacherId, subjectId),
-    },
-  });
   return NextResponse.json({ ok: true });
 }
 

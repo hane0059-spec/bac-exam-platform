@@ -2,12 +2,12 @@
 // «إضافة طالب موجود برمزه»: المدرّس يُدخل رمز الطالب، ولا يُضاف إلا بموافقة الطالب من حسابه (الرموز تسلسلية
 // تُخمَّن، والطلاب قُصّر). بلا تغيير مخطط: كل طلب صفّ في AppSetting بمفتاح `linkreq:{رمز}:{مدرّس}:{مادة}`.
 // **لا يكشف الردّ للمدرّس وجود الرمز ولا اسم صاحبه**. الحراسة (دور المستدعي) في المسارات.
-import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createNotification } from "@/lib/notifications";
 import { roleLabel } from "@/lib/gender";
 import {
   academicYearFor,
+  enrollStudent,
   remainingStudentQuota,
   teacherStudentWhere,
   withStudentCreateLock,
@@ -94,7 +94,7 @@ export async function createLinkRequest(
     if (student.studentEnrollments.some((e) => e.subjectId === subjectId)) {
       return { ok: true, status: "already" };
     }
-    await enroll(prisma, student.id, teacherId, subjectId, await academicYearFor(teacherId, subjectId), groupName);
+    await enrollStudent(prisma, student.id, teacherId, subjectId, await academicYearFor(teacherId, subjectId), groupName);
     return { ok: true, status: "enrolled" };
   }
 
@@ -279,7 +279,7 @@ export async function respondToLinkRequest(
       const left = await remainingStudentQuota(teacherId, tx);
       if (left !== undefined && left < 1) return "full" as const;
     }
-    await enroll(tx, studentId, teacherId, subjectId, academicYear, record.groupName);
+    await enrollStudent(tx, studentId, teacherId, subjectId, academicYear, record.groupName);
     await tx.appSetting.delete({ where: { key } });
     return "ok" as const;
   });
@@ -294,26 +294,4 @@ export async function respondToLinkRequest(
     linkUrl: `/teacher/students/${studentId}`,
   }).catch(() => {});
   return { ok: true };
-}
-
-/** يسجّل الطالب في مادة المدرّس، أو يعيد تفعيل تسجيل سابق. */
-async function enroll(
-  db: Prisma.TransactionClient | typeof prisma,
-  studentId: string,
-  teacherId: string,
-  subjectId: string,
-  academicYear: string,
-  groupName: string | null
-) {
-  const prior = await db.studentEnrollment.findFirst({ where: { studentId, teacherId, subjectId } });
-  if (prior) {
-    await db.studentEnrollment.update({
-      where: { id: prior.id },
-      data: { isActive: true, ...(groupName ? { groupName } : {}) },
-    });
-  } else {
-    await db.studentEnrollment.create({
-      data: { studentId, teacherId, subjectId, academicYear, groupName },
-    });
-  }
 }
