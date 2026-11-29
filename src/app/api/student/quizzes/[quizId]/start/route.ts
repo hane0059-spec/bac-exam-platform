@@ -166,6 +166,10 @@ async function start(
   }
 
   const attempt = finishedCount + 1;
+  // محاولة إضافية: لا تُنشأ إلا بتأكيد صريح من الطالب (?retake=1) — حتى من صفحة قديمة أو تبويب آخر.
+  if (finishedCount > 0 && new URL(_req.url).searchParams.get("retake") !== "1") {
+    return NextResponse.json({ needsConfirm: true, attempt, maxAttempts: maxAllowed });
+  }
   const seed = settings.shuffle
     ? attemptSeed(studentId, quizId, attempt)
     : undefined;

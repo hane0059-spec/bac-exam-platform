@@ -2,6 +2,8 @@
 // src/components/student/FileExamRunner.tsx
 // أداء اختبار ورقي: عرض ملف الاختبار، رفع صور الإجابة، الإرسال، وعرض النتيجة.
 import { useState, useEffect, useRef } from "react";
+import ConfirmDialog from "@/components/student/ConfirmDialog";
+import { retakeMessage, type RetakeInfo } from "@/lib/retake";
 import StudentMessageBox, { type StudentPastMessage } from "@/components/student/StudentMessageBox";
 import { useRouter } from "next/navigation";
 import ImageUploadField from "@/components/ImageUploadField";
@@ -120,16 +122,22 @@ export default function FileExamRunner({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false); // تأكيد الإرسال النهائي
+  const [retake, setRetake] = useState<RetakeInfo | null>(null); // تنبيه «محاولة إضافية»
 
-  async function start() {
+  async function start(confirmedRetake = false) {
+    setRetake(null);
     setBusy(true);
     setError("");
-    const res = await fetch(`/api/student/file-exams/${quizId}/start`, {
+    const res = await fetch(`/api/student/file-exams/${quizId}/start${confirmedRetake ? "?retake=1" : ""}`, {
       method: "POST",
     });
     const data = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) return setError(data.error ?? "تعذّر البدء.");
+    if (data.needsConfirm) {
+      setRetake({ attempt: data.attempt, maxAttempts: data.maxAttempts });
+      return;
+    }
     router.refresh();
   }
 
@@ -237,7 +245,7 @@ export default function FileExamRunner({
               ⏱ المدة المتاحة: {Math.round(timeLimitSec / 60)} دقيقة من لحظة البدء.
             </p>
           )}
-          <button onClick={start} disabled={busy || !canStart} className="btn-primary">
+          <button onClick={() => void start()} disabled={busy || !canStart} className="btn-primary">
             ابدأ الاختبار
           </button>
         </div>
@@ -406,11 +414,21 @@ export default function FileExamRunner({
             />
           </div>
           {canStart && (
-            <button onClick={start} disabled={busy} className="btn-primary">
+            <button onClick={() => void start()} disabled={busy} className="btn-primary">
               بدء محاولة جديدة
             </button>
           )}
         </div>
+      )}
+      {retake && (
+        <ConfirmDialog
+          title="محاولة إضافية"
+          body={retakeMessage(retake, Boolean(timeLimitSec))}
+          confirmLabel="نعم، بدء المحاولة"
+          cancelLabel="لا، رجوع"
+          onConfirm={() => void start(true)}
+          onCancel={() => setRetake(null)}
+        />
       )}
     </div>
   );

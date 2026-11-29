@@ -22,6 +22,8 @@ import {
 import MathAnswerInput from "@/components/math/MathAnswerInput";
 import DiagramImage from "@/components/student/DiagramImage";
 import MatchingPicker from "@/components/student/MatchingPicker";
+import ConfirmDialog from "@/components/student/ConfirmDialog";
+import { retakeMessage, type RetakeInfo } from "@/lib/retake";
 
 type Gender = "MALE" | "FEMALE";
 
@@ -127,6 +129,9 @@ export default function QuizRunner({
   gender,
   viewSessionId,
   subjectName,
+  attemptsUsed = 0,
+  maxAttempts = 1,
+  resumable = false,
 }: {
   quizId: string;
   title: string;
@@ -139,7 +144,13 @@ export default function QuizRunner({
   viewSessionId?: string;
   /** اسم المادة (لتحديد لغة الأسئلة اللاتينية: إنكليزي/فرنسي). */
   subjectName?: string;
+  /** المحاولات المنتهية، والحدّ المسموح، وهل توجد محاولة جارية — لشاشة البداية. */
+  attemptsUsed?: number;
+  maxAttempts?: number;
+  resumable?: boolean;
 }) {
+  // تنبيه «محاولة إضافية»: يفرضه الخادم فيظهر حتى لو كانت الصفحة قديمة.
+  const [retake, setRetake] = useState<RetakeInfo | null>(null);
   const hint = subjectLang(subjectName);
   const [phase, setPhase] = useState<Phase>(viewSessionId ? "loading" : "intro");
   const [error, setError] = useState<string>("");
@@ -297,16 +308,22 @@ export default function QuizRunner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (confirmedRetake = false) => {
+    setRetake(null);
     setPhase("loading");
     setError("");
-    const res = await fetch(`/api/student/quizzes/${quizId}/start`, {
+    const res = await fetch(`/api/student/quizzes/${quizId}/start${confirmedRetake ? "?retake=1" : ""}`, {
       method: "POST",
     });
     const data = await res.json();
     if (!res.ok) {
       setError(data.error ?? "تعذّر بدء الاختبار.");
       setPhase("error");
+      return;
+    }
+    if (data.needsConfirm) {
+      setRetake({ attempt: data.attempt, maxAttempts: data.maxAttempts });
+      setPhase("intro");
       return;
     }
     setSessionId(data.sessionId);
@@ -541,6 +558,8 @@ export default function QuizRunner({
 
   // ── العرض ──
   if (phase === "intro") {
+    const exhausted = !resumable && attemptsUsed > 0 && attemptsUsed >= maxAttempts;
+    const again = !resumable && attemptsUsed > 0 && !exhausted;
     return (
       <div className="card p-6">
         <h2 className="font-display text-2xl font-bold">{title}</h2>
@@ -549,12 +568,45 @@ export default function QuizRunner({
           <li>عدد الأسئلة: {questionCount}</li>
           {timeLimitSec && <li>المدة: {Math.round(timeLimitSec / 60)} دقيقة</li>}
         </ul>
-        <p className="mt-4 rounded-xl bg-primary-light p-3 text-sm text-primary-dark">
-          بمجرّد البدء يعمل المؤقّت ولا يتوقّف. أجب عن كل سؤال ثم انتقل للتالي.
-        </p>
-        <button onClick={start} className="btn-primary mt-5">
-          ابدأ الاختبار
-        </button>
+        {again && (
+          <p className="mt-4 rounded-xl bg-gold/10 p-3 text-sm font-medium text-gold">
+            سبق تقديم هذا الاختبار. المحاولة القادمة رقم {attemptsUsed + 1} من {maxAttempts}.
+          </p>
+        )}
+        {exhausted ? (
+          <p className="mt-4 rounded-xl bg-gold/10 p-3 text-sm font-medium text-gold">
+            سبق تقديم هذا الاختبار، ولا محاولات متبقّية.
+          </p>
+        ) : (
+          <p className="mt-4 rounded-xl bg-primary-light p-3 text-sm text-primary-dark">
+            بمجرّد البدء يعمل المؤقّت ولا يتوقّف. أجب عن كل سؤال ثم انتقل للتالي.
+          </p>
+        )}
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          {!exhausted && (
+            <button onClick={() => void start()} className="btn-primary">
+              {resumable ? "استئناف الاختبار" : again ? "بدء محاولة إضافية" : "ابدأ الاختبار"}
+            </button>
+          )}
+          {attemptsUsed > 0 && (
+            <Link
+              href={`/student/quizzes/${quizId}?view=result`}
+              className={exhausted ? "btn-primary" : "py-2 text-sm text-primary hover:underline"}
+            >
+              عرض نتيجتي السابقة
+            </Link>
+          )}
+        </div>
+        {retake && (
+          <ConfirmDialog
+            title="محاولة إضافية"
+            body={retakeMessage(retake, Boolean(timeLimitSec))}
+            confirmLabel="نعم، بدء المحاولة"
+            cancelLabel="لا، رجوع"
+            onConfirm={() => void start(true)}
+            onCancel={() => setRetake(null)}
+          />
+        )}
       </div>
     );
   }
@@ -1100,68 +1152,6 @@ export default function QuizRunner({
   return null;
 }
 
-// نافذة تأكيد قبل إجراء لا رجعة فيه (إنهاء الاختبار/التسليم النهائي). الافتراضي المُركَّز هو العودة.
-function ConfirmDialog({
-  title,
-  body,
-  confirmLabel,
-  cancelLabel,
-  busy = false,
-  onConfirm,
-  onCancel,
-}: {
-  title: string;
-  body: string;
-  confirmLabel: string;
-  cancelLabel: string;
-  busy?: boolean;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) onCancel();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [busy, onCancel]);
-  return (
-    <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-ink/50 p-4"
-      onClick={() => !busy && onCancel()}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="w-full max-w-sm rounded-2xl bg-surface p-5 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h3 className="font-display text-lg font-bold">{title}</h3>
-        <p className="mt-1.5 text-sm leading-relaxed text-ink/70">{body}</p>
-        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={busy}
-            className="rounded-xl border border-red-300 px-4 py-2.5 text-sm font-medium text-red-800 transition hover:bg-red-50 disabled:opacity-60"
-          >
-            {busy ? "جارٍ التسليم…" : confirmLabel}
-          </button>
-          <button
-            type="button"
-            autoFocus
-            onClick={onCancel}
-            disabled={busy}
-            className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-dark"
-          >
-            {cancelLabel}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 // زرّ «الإبلاغ عن خطأ» — حالته الخاصّة، يُعاد تركيبه لكل سؤال (key=nodeId).
 function ReportButton({

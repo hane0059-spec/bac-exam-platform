@@ -12,7 +12,7 @@ import { parseFileExamSettings } from "@/lib/fileExam";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(_req: Request, props: { params: Promise<{ quizId: string }> }) {
+export async function POST(req: Request, props: { params: Promise<{ quizId: string }> }) {
   const params = await props.params;
   const session = await getStudentSession();
   if (!session)
@@ -58,6 +58,11 @@ export async function POST(_req: Request, props: { params: Promise<{ quizId: str
       { error: "استنفدت عدد المحاولات المسموح بها" },
       { status: 403 },
     );
+  }
+
+  // محاولة إضافية: لا تُنشأ إلا بتأكيد صريح من الطالب (?retake=1).
+  if (finishedCount > 0 && new URL(req.url).searchParams.get("retake") !== "1") {
+    return NextResponse.json({ needsConfirm: true, attempt: finishedCount + 1, maxAttempts: maxAllowed });
   }
 
   const created = await prisma.examSession.create({

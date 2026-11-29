@@ -69,6 +69,12 @@ export default async function TakeQuizPage(
       viewSessionId = lastFinished?.id;
     }
 
+    const mine = await prisma.examSession.findMany({
+      where: { studentId, quizId: quiz.id },
+      select: { status: true },
+    });
+    const attemptsUsed = mine.filter((s) => s.status === "COMPLETED" || s.status === "TIMED_OUT").length;
+
     return (
       <DashboardShell session={session}>
         <div className="mb-6">
@@ -77,6 +83,10 @@ export default async function TakeQuizPage(
           </Link>
         </div>
         <QuizRunner
+          key={viewSessionId ?? "run"}
+          attemptsUsed={attemptsUsed}
+          maxAttempts={settings.maxAttempts + assignment.extraAttempts}
+          resumable={mine.some((s) => s.status === "IN_PROGRESS")}
           quizId={quiz.id}
           title={quiz.title}
           description={quiz.description}
