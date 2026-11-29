@@ -53,6 +53,7 @@ export default async function EditQuestionPage(
     tags: q.tags,
     acceptedAnswers: q.acceptedAnswers,
     options: q.options.map((o) => ({
+      id: o.id,
       content: o.content,
       isCorrect: o.isCorrect,
     })),

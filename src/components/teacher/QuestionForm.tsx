@@ -1,6 +1,8 @@
 "use client";
 // src/components/teacher/QuestionForm.tsx
 // نموذج إنشاء/تعديل سؤال: اختيار من متعدد / صح-خطأ / إجابة قصيرة.
+import type { KeyImpact } from "@/lib/answerKeyApply";
+import { keyImpactMessage } from "@/lib/keyImpactMessage";
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useUnsavedGuard } from "@/lib/backGuard";
@@ -50,7 +52,7 @@ export interface QuestionInitial {
   explanation: string;
   tags: string[];
   acceptedAnswers: string[];
-  options: { content: string; isCorrect: boolean }[];
+  options: { id?: string; content: string; isCorrect: boolean }[];
   matchingPairs: { left: string; right: string }[];
   imageId?: string | null;
   used: boolean;
@@ -119,7 +121,7 @@ export default function QuestionForm({
   // إجابة قصيرة رياضية (لوحة معادلات + تكافؤ رمزي) — للمواد العلمية.
   const [mathAnswer, setMathAnswer] = useState(isMathAnswer(initial?.tags));
 
-  const [options, setOptions] = useState<{ content: string; isCorrect: boolean }[]>(
+  const [options, setOptions] = useState<{ id?: string; content: string; isCorrect: boolean }[]>(
     initial && initial.type !== "SHORT_ANSWER" && initial.options.length
       ? initial.options
       : emptyMcq()
@@ -270,7 +272,7 @@ export default function QuestionForm({
       return {
         ...base,
         acceptedAnswers: [],
-        options: options.map((o) => ({ content: o.content, isCorrect: false })),
+        options: options.map((o) => ({ id: o.id, content: o.content, isCorrect: false })),
       };
     }
     if (type === "FILL_BLANK") {
@@ -360,11 +362,24 @@ export default function QuestionForm({
       mode === "create"
         ? "/api/teacher/questions"
         : `/api/teacher/questions/${questionId}`;
-    const res = await fetch(url, {
-      method: mode === "create" ? "POST" : "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildPayload()),
-    });
+    const send = (target: string) =>
+      fetch(target, {
+        method: mode === "create" ? "POST" : "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(buildPayload()),
+      });
+    let res = await send(url);
+    // تغيير مفتاح سؤال أجاب عنه طلاب: يعرض الخادم أثره ولا ينفّذ إلا بعد التأكيد.
+    if (mode === "edit" && res.ok) {
+      const d = (await res.clone().json().catch(() => ({}))) as { needsConfirm?: boolean; impact?: KeyImpact };
+      if (d.needsConfirm && d.impact) {
+        if (!window.confirm(keyImpactMessage(d.impact))) {
+          setSubmitting(false);
+          return;
+        }
+        res = await send(`${url}?confirmKey=1`);
+      }
+    }
     setSubmitting(false);
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
@@ -433,8 +448,8 @@ export default function QuestionForm({
     <div className="space-y-5">
       {locked && (
         <div className="rounded-xl bg-gold/15 p-3 text-sm text-gold">
-          هذا السؤال مُستخدَم في إجابات طلاب — يمكن تعديل النصّ والشرح والدرجة
-          فقط، دون تغيير النوع أو الخيارات.
+          أجاب طلاب عن هذا السؤال: يمكنك تعديل النصّ وتصحيح الإجابة الصحيحة، دون تغيير
+          النوع أو إضافة خيارات أو حذفها. عند تغيير المفتاح تُعاد حسبة درجاتهم بعد تأكيدك.
         </div>
       )}
 
@@ -563,7 +578,6 @@ export default function QuestionForm({
                   type="radio"
                   name="correct"
                   checked={o.isCorrect}
-                  disabled={locked}
                   onChange={() => setCorrect(i)}
                   className="accent-primary"
                   aria-label="الإجابة الصحيحة"
@@ -573,7 +587,6 @@ export default function QuestionForm({
                     dir="auto"
                     value={o.content}
                     onChange={(v) => setOptionText(i, v)}
-                    disabled={locked}
                     subjectName={subject?.name}
                     placeholder={`الخيار ${i + 1}`}
                   />
@@ -618,32 +631,29 @@ export default function QuestionForm({
                   type="text"
                   className="field flex-1"
                   value={o.content}
-                  disabled={locked}
                   onChange={(e) => setOptionText(i, e.target.value)}
                   placeholder={`العنصر ${i + 1}`}
                 />
-                {!locked && (
-                  <span className="flex">
-                    <button
-                      type="button"
-                      onClick={() => moveOption(i, -1)}
-                      disabled={i === 0}
-                      className="px-1.5 text-ink/40 hover:text-primary disabled:opacity-30"
-                      aria-label="أعلى"
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => moveOption(i, 1)}
-                      disabled={i === options.length - 1}
-                      className="px-1.5 text-ink/40 hover:text-primary disabled:opacity-30"
-                      aria-label="أسفل"
-                    >
-                      ↓
-                    </button>
-                  </span>
-                )}
+                <span className="flex">
+                  <button
+                    type="button"
+                    onClick={() => moveOption(i, -1)}
+                    disabled={i === 0}
+                    className="px-1.5 text-ink/40 hover:text-primary disabled:opacity-30"
+                    aria-label="أعلى"
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveOption(i, 1)}
+                    disabled={i === options.length - 1}
+                    className="px-1.5 text-ink/40 hover:text-primary disabled:opacity-30"
+                    aria-label="أسفل"
+                  >
+                    ↓
+                  </button>
+                </span>
                 {options.length > 2 && !locked && (
                   <button
                     type="button"
@@ -682,13 +692,12 @@ export default function QuestionForm({
                   tfCorrect === i
                     ? "border-primary bg-primary-light"
                     : "border-line"
-                } ${locked ? "cursor-not-allowed opacity-60" : ""}`}
+                }`}
               >
                 <input
                   type="radio"
                   name="tf"
                   checked={tfCorrect === i}
-                  disabled={locked}
                   onChange={() => setTfCorrect(i)}
                   className="accent-primary"
                 />
@@ -805,7 +814,6 @@ export default function QuestionForm({
                     className="field flex-1"
                     dir="auto"
                     value={fillBlanks[i] ?? ""}
-                    disabled={locked}
                     onChange={(e) =>
                       setFillBlanks((prev) => {
                         const next = [...prev];
@@ -815,20 +823,18 @@ export default function QuestionForm({
                     }
                     placeholder={`إجابات الفراغ ${i + 1} (مثال: نواة | النواة)`}
                   />
-                  {!locked && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFillBlanks((prev) =>
-                          prev.map((x, j) => (j === i ? appendSep(x) : x))
-                        )
-                      }
-                      title="إدراج فاصل المرادفات"
-                      className="shrink-0 rounded-lg border border-line px-2 py-2 text-sm text-ink/50 hover:bg-ink/5"
-                    >
-                      + مرادف |
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFillBlanks((prev) =>
+                        prev.map((x, j) => (j === i ? appendSep(x) : x))
+                      )
+                    }
+                    title="إدراج فاصل المرادفات"
+                    className="shrink-0 rounded-lg border border-line px-2 py-2 text-sm text-ink/50 hover:bg-ink/5"
+                  >
+                    + مرادف |
+                  </button>
                 </div>
               ))}
             </div>
@@ -853,7 +859,6 @@ export default function QuestionForm({
                   className="field flex-1"
                   dir="auto"
                   value={p.left}
-                  disabled={locked}
                   onChange={(e) =>
                     setPairs((prev) =>
                       prev.map((x, j) => (j === i ? { ...x, left: e.target.value } : x))
@@ -867,7 +872,6 @@ export default function QuestionForm({
                   className="field flex-1"
                   dir="auto"
                   value={p.right}
-                  disabled={locked}
                   onChange={(e) =>
                     setPairs((prev) =>
                       prev.map((x, j) => (j === i ? { ...x, right: e.target.value } : x))
@@ -957,7 +961,6 @@ export default function QuestionForm({
                     className="field flex-1"
                     dir="auto"
                     value={b}
-                    disabled={locked}
                     onChange={(e) =>
                       setDiagramBlanks((prev) =>
                         prev.map((x, j) => (j === i ? e.target.value : x))
@@ -965,20 +968,18 @@ export default function QuestionForm({
                     }
                     placeholder={`إجابة الفراغ ${i + 1} (مثال: النواة | نواة)`}
                   />
-                  {!locked && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDiagramBlanks((prev) =>
-                          prev.map((x, j) => (j === i ? appendSep(x) : x))
-                        )
-                      }
-                      title="إدراج فاصل المرادفات"
-                      className="shrink-0 rounded-lg border border-line px-2 py-2 text-sm text-ink/50 hover:bg-ink/5"
-                    >
-                      + مرادف |
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDiagramBlanks((prev) =>
+                        prev.map((x, j) => (j === i ? appendSep(x) : x))
+                      )
+                    }
+                    title="إدراج فاصل المرادفات"
+                    className="shrink-0 rounded-lg border border-line px-2 py-2 text-sm text-ink/50 hover:bg-ink/5"
+                  >
+                    + مرادف |
+                  </button>
                   {diagramBlanks.length > 1 && !locked && (
                     <button
                       type="button"

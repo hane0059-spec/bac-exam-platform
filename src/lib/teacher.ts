@@ -104,6 +104,8 @@ export function optionLabel(
 // ─────────────────────────────────────────────
 
 const optionSchema = z.object({
+  // معرّف الخيار القائم (للتعديل): إجابات الطلاب تشير إليه.
+  id: z.string().optional(),
   content: z.string().trim().min(1, "نصّ الخيار مطلوب"),
   isCorrect: z.boolean(),
 });
