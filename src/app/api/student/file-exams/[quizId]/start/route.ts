@@ -2,6 +2,7 @@
 // POST: بدء (أو استئناف) جلسة اختبار ورقي. يتحقّق من الإسناد والنشر والنافذة والمحاولات.
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { withAdvisoryLock } from "@/lib/dbLock";
 import {
   getStudentSession,
   isWithinWindow,
@@ -65,15 +66,34 @@ export async function POST(req: Request, props: { params: Promise<{ quizId: stri
     return NextResponse.json({ needsConfirm: true, attempt: finishedCount + 1, maxAttempts: maxAllowed });
   }
 
-  const created = await prisma.examSession.create({
-    data: {
-      studentId,
-      quizId,
-      status: "IN_PROGRESS",
-      attemptNumber: finishedCount + 1,
-      pathTaken: [],
-    },
-    select: { id: true },
+  // الإنشاء تحت قفل (طالب+اختبار) كمسار الاختبار العادي: بدونه تمرّ الطلبات المتوازية كلّها من الفحصين أعلاه فتُفتح
+  // عدّة جلسات لمحاولة واحدة. داخل القفل يُعاد الفحص **بعميل المعاملة فقط** (قاعدة القفل).
+  const outcome = await withAdvisoryLock(`start:${studentId}:${quizId}`, async (tx) => {
+    const open = await tx.examSession.findFirst({
+      where: { studentId, quizId, status: "IN_PROGRESS" },
+      orderBy: { startedAt: "desc" },
+      select: { id: true },
+    });
+    if (open) return { sessionId: open.id }; // سبقه طلب متوازٍ: استئناف جلسته
+    const doneNow = await tx.examSession.count({
+      where: { studentId, quizId, status: { in: ["COMPLETED", "TIMED_OUT"] } },
+    });
+    // تغيّر العدد منذ حسابنا (انتهت جلسة بين الفحص والقفل): لا ننشئ برقم محاولة قديم.
+    if (doneNow !== finishedCount) return null;
+    const row = await tx.examSession.create({
+      data: {
+        studentId,
+        quizId,
+        status: "IN_PROGRESS",
+        attemptNumber: finishedCount + 1,
+        pathTaken: [],
+      },
+      select: { id: true },
+    });
+    return { sessionId: row.id };
   });
-  return NextResponse.json({ sessionId: created.id });
+  if (!outcome) {
+    return NextResponse.json({ error: "تعذّر بدء الاختبار الآن — أعد المحاولة." }, { status: 409 });
+  }
+  return NextResponse.json(outcome);
 }
