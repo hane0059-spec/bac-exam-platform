@@ -1,12 +1,14 @@
 // src/app/api/resources/[id]/route.ts
-// GET: ملفّ «أسئلة وإثراء» — عامّ بلا تسجيل دخول، محدود بمعدّل الطلبات.
+// GET: ملفّ «أسئلة وإثراء» — عامّ بلا تسجيل دخول، محدود بمعدّل الطلبات. العامّ يُعَدّ هنا ثم يُوجَّه إلى
+// `./file` (محفوظ على شبكة Vercel)، والخاصّ بمدرّس يُفحَص ويُبَثّ من هنا بلا حفظ.
 // الصور تُعرَض داخل الصفحة (inline) ولا تُحتسَب مشاهدتها؛ يُحتسَب التنزيل الفعلي
 // (?dl=1 للصور، وكل طلب لبقية الملفّات). العدّاد يراه المدير العام فقط.
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit, clientIp } from "@/lib/rateLimit";
-import { kindOfMime, safeContentDisposition, streamBytes } from "@/lib/resources";
+import { kindOfMime } from "@/lib/resources";
+import { resourceResponse, PRIVATE_FILE_CACHE } from "@/lib/resourceResponse";
 import { getSession } from "@/lib/session";
 import { studentCanSeeTeacherEnrichment } from "@/lib/enrichment";
 
@@ -14,9 +16,6 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 // تنزيل ملفّ كبير (حتى 30MB) من القاعدة وبثّه.
 export const maxDuration = 60;
-
-// فوق هذا الحجم يُبَثّ الملفّ على أجزاء (حدّ الردّ غير المتدفّق في Vercel ≈ 4.5MB)؛ ما دونه يبقى بالمسار القديم المجرَّب.
-const STREAM_ABOVE_BYTES = 4 * 1024 * 1024;
 
 export async function GET(req: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
@@ -66,6 +65,24 @@ export async function GET(req: Request, props: { params: Promise<{ id: string }>
   const inline = isImage && !wantsDownload;
   const counts = !isImage || wantsDownload;
 
+  // العامّ: نعدّ التنزيل هنا ثم نوجّه لمسار المحتوى الذي تحفظه شبكة Vercel، فلا يُقرأ الملفّ من القاعدة كلّ مرّة.
+  if (!isPrivate) {
+    if (counts) {
+      const { count } = await prisma.enrichmentFile.updateMany({
+        where: { id: params.id, teacherId: null },
+        data: { downloadCount: { increment: 1 } },
+      });
+      if (count === 0) return NextResponse.json({ error: "غير موجود" }, { status: 404 });
+    }
+    return new NextResponse(null, {
+      status: 307,
+      headers: {
+        Location: `/api/resources/${encodeURIComponent(params.id)}/file${wantsDownload ? "?dl=1" : ""}`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
   let file;
   try {
     file = counts
@@ -90,17 +107,10 @@ export async function GET(req: Request, props: { params: Promise<{ id: string }>
   if (!file.data)
     return NextResponse.json({ error: "غير موجود" }, { status: 404 });
 
-  const bytes = new Uint8Array(file.data);
-  return new NextResponse(bytes.length > STREAM_ABOVE_BYTES ? streamBytes(bytes) : bytes, {
-    headers: {
-      "Content-Type": file.mimeType,
-      "Content-Length": String(bytes.length),
-      "Content-Disposition": safeContentDisposition(
-        file.title,
-        inline ? "inline" : "attachment",
-      ),
-      "X-Content-Type-Options": "nosniff",
-      "Cache-Control": isPrivate ? "private, no-store" : "public, max-age=3600",
-    },
+  return resourceResponse(file.data, {
+    title: file.title,
+    mimeType: file.mimeType,
+    inline,
+    cache: PRIVATE_FILE_CACHE,
   });
 }

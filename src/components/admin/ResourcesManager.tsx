@@ -8,6 +8,8 @@ import { kindOfMime, RESOURCE_ACCEPT, MAX_POST_BODY } from "@/lib/resources";
 // الاستضافة ترفض الطلب > ~4.5MB، فالملفّات الأكبر من 3MB تُرفع على أجزاء (انظر src/lib/chunkedUpload.ts).
 const CHUNK_BYTES = 3 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+// فوق هذا الحجم يُنبَّه الرافع: كل تنزيل يستهلك من حصّة نقل البيانات الشهرية للقاعدة.
+const LARGE_FILE_BYTES = 5 * 1024 * 1024;
 
 async function errorOf(res: Response, fallback: string): Promise<string> {
   if (res.status === 413) return "الملف أكبر من حدّ الاستضافة — جرّب ملفاً أصغر.";
@@ -133,6 +135,16 @@ export default function ResourcesManager({
     }
     if (file.type.startsWith("image/") && file.size > MAX_IMAGE_BYTES) {
       setError("حجم الصورة يتجاوز 5 م.ب.");
+      if (inputRef.current) inputRef.current.value = "";
+      return;
+    }
+    if (
+      file.size > LARGE_FILE_BYTES &&
+      !confirm(
+        `هذا الملفّ كبير (${formatBytes(file.size)}). كل تنزيل له يستهلك من حصّة نقل البيانات الشهرية للمنصّة، ` +
+          "وإن نفدت يتوقّف الموقع. يُستحسن ضغطه أولاً ثم رفع النسخة الأصغر.\n\nرفعه كما هو؟",
+      )
+    ) {
       if (inputRef.current) inputRef.current.value = "";
       return;
     }
