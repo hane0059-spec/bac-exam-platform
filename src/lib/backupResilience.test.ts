@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { isStalePartFile, isTransientDbError, retryDelayMs, STALE_PART_MINUTES } from "./backupResilience";
+import {
+  isStalePartFile,
+  isTransientDbError,
+  retryDelayMs,
+  STALE_PART_MINUTES,
+  enrichmentBackupFilter,
+} from "./backupResilience";
 
 const NOW = Date.UTC(2026, 10, 20, 12, 0, 0);
 const MIN = 60 * 1000;
@@ -20,6 +26,13 @@ describe("تنظيف أجزاء النسخ المهجورة", () => {
     expect(isStalePartFile("notes.part", old, NOW)).toBe(false);
     expect(isStalePartFile("x/bac-backup-2026-11-16_2149.ndjson.gz.part", old, NOW)).toBe(false);
     expect(isStalePartFile("bac-backup-2026-11-16_2149.ndjson.gz.part.bak", old, NOW)).toBe(false);
+  });
+});
+
+describe("ملفّات الإثراء في النسخة", () => {
+  it("تُستثنى الملفّات وتبقى المنشورات النصّية، إلا إن طُلبت كاملة", () => {
+    expect(enrichmentBackupFilter(false)).toEqual({ kind: { not: "FILE" } });
+    expect(enrichmentBackupFilter(true)).toBeUndefined();
   });
 });
 

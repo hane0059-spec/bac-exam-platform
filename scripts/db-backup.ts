@@ -1,5 +1,6 @@
 // scripts/db-backup.ts
-// نسخة احتياطية كاملة من قاعدة البيانات (كل الجداول + علاقات متعدّد-لمتعدّد) إلى ملفّ NDJSON مضغوط، بلا pg_dump.
+// نسخة احتياطية من قاعدة البيانات (كل الجداول + علاقات متعدّد-لمتعدّد) إلى ملفّ NDJSON مضغوط، بلا pg_dump.
+// **لا تشمل محتوى ملفّات «أسئلة وإثراء»** (مؤقّتة بقرار المالك)؛ `-- --with-enrichment` لنسخة تضمّها.
 // قراءة فقط من القاعدة. الاستخدام:
 //   npm run db:backup                 ← ينشئ نسخة جديدة ويحتفظ بآخر 8
 //   npm run db:backup -- --verify ملف ← يتحقّق من سلامة ملفّ نسخة موجود
@@ -12,7 +13,12 @@ import zlib from "zlib";
 import { once } from "events";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { FILE_RE, FORMAT, loadEnv, lowerFirst, readBackup, serializeRow } from "./backupFormat";
-import { isStalePartFile, isTransientDbError, retryDelayMs } from "../src/lib/backupResilience";
+import {
+  isStalePartFile,
+  isTransientDbError,
+  retryDelayMs,
+  enrichmentBackupFilter,
+} from "../src/lib/backupResilience";
 
 loadEnv();
 
@@ -57,6 +63,7 @@ function removeStaleParts(dir: string) {
 // DATABASE_URL المحلي صار فرع التطوير (dev)؛ النسخ الاحتياطي يخصّ بيانات **الإنتاج** فيُفضَّل PROD_DATABASE_URL.
 // `--dev` يعكس ذلك لنسخ فرع التطوير.
 const useDev = process.argv.includes("--dev");
+const withEnrichment = process.argv.includes("--with-enrichment");
 if (!useDev && process.env.PROD_DATABASE_URL) process.env.DATABASE_URL = process.env.PROD_DATABASE_URL;
 // قاعدة Neon المجانية تنام عند الخمول وإيقاظها قد يتجاوز مهلة اتصال Prisma الافتراضية (5 ث) فيفشل أوّل استعلام:
 // نرفع المهلة إلى 30 ثانية ما لم تُحدَّد في الرابط، ثم نُسخّن الاتصال بإعادة محاولة قبل البدء.
@@ -160,6 +167,7 @@ async function backup() {
       const hasId = model.fields.some((f) => f.name === "id" && f.isId);
       const take = hasBytes ? 1 : 500; // صفوف البايتات (ملفات حتى 15MB) واحداً واحداً: دفعات كبيرة كانت تُعلّق الاتصال
       let n = 0;
+      const where = model.name === "EnrichmentFile" ? enrichmentBackupFilter(withEnrichment) : undefined;
       const emit = async (rows: Record<string, unknown>[]) => {
         for (const row of rows) {
           if (skipRow(model.name, row)) continue;
@@ -173,6 +181,7 @@ async function backup() {
           const rows: Record<string, unknown>[] = await delegate.findMany({
             take,
             orderBy: { id: "asc" },
+            ...(where ? { where } : {}),
             ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
           });
           if (rows.length === 0) break;
@@ -185,6 +194,11 @@ async function backup() {
       }
       counts[model.name] = n;
       if (process.env.BACKUP_DEBUG) console.error(`  ${model.name}: ${n}`);
+    }
+
+    if (!withEnrichment) {
+      const skipped = await prisma.enrichmentFile.count({ where: { kind: "FILE" } });
+      console.log(`   استُثنيت ملفّات الإثراء (${skipped}) — للتضمين: npm run db:backup -- --with-enrichment`);
     }
 
     // علاقات متعدّد-لمتعدّد (مثل الخيارات التي اختارها الطالب في إجابته).
