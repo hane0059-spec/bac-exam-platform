@@ -1,5 +1,6 @@
 // src/app/(dashboard)/teacher/file-exams/[id]/submissions/page.tsx
 // المدرّس: إجابات الطلاب على اختبار ورقي + تصحيحها. ملكية المُنشئ فقط.
+import DeleteResultButton from "@/components/teacher/DeleteResultButton";
 import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
 import { getSession } from "@/lib/session";
@@ -28,6 +29,7 @@ export default async function FileExamSubmissionsPage(
       isFileBased: true,
       title: true,
       settings: true,
+      availableUntil: true,
     },
   });
   if (!quiz || quiz.creatorId !== session.sub || !quiz.isFileBased) notFound();
@@ -81,16 +83,24 @@ export default async function FileExamSubmissionsPage(
       ) : (
         <div className="space-y-3">
           {sessions.map((s) => (
-            <FileGradePanel
-              key={s.id}
-              sessionId={s.id}
-              studentName={`${s.student.firstName} ${s.student.lastName}`}
-              max={max}
-              uploads={s.attachments}
-              initialScore={s.needsGrading ? null : Number(s.totalScore)}
-              initialFeedback={s.teacherFeedback ?? ""}
-              needsGrading={s.needsGrading}
-            />
+            <div key={s.id}>
+              <FileGradePanel
+                sessionId={s.id}
+                studentName={`${s.student.firstName} ${s.student.lastName}`}
+                max={max}
+                uploads={s.attachments}
+                initialScore={s.needsGrading ? null : Number(s.totalScore)}
+                initialFeedback={s.teacherFeedback ?? ""}
+                needsGrading={s.needsGrading}
+              />
+              <div className="mt-1 px-2">
+                <DeleteResultButton
+                  sessionId={s.id}
+                  studentName={`${s.student.firstName} ${s.student.lastName}`}
+                  windowClosed={quiz.availableUntil != null && quiz.availableUntil.getTime() < Date.now()}
+                />
+              </div>
+            </div>
           ))}
         </div>
       )}

@@ -10,6 +10,7 @@ import DashboardShell from "@/components/DashboardShell";
 import SessionReviewView from "@/components/SessionReviewView";
 import GradePanel from "@/components/teacher/GradePanel";
 import SessionFeedbackBox from "@/components/teacher/SessionFeedbackBox";
+import DeleteResultButton from "@/components/teacher/DeleteResultButton";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,7 @@ export default async function TeacherSessionReviewPage(
   // الملكية: الجلسة على اختبار يملكه هذا المدرّس.
   const exam = await prisma.examSession.findUnique({
     where: { id: params.id },
-    select: { quizId: true, studentId: true, quiz: { select: { creatorId: true } } },
+    select: { quizId: true, studentId: true, quiz: { select: { creatorId: true, availableUntil: true } } },
   });
   if (!exam || exam.quiz.creatorId !== session.sub) notFound();
 
@@ -57,6 +58,16 @@ export default async function TeacherSessionReviewPage(
           >
             🏅 إصدار شهادة تقدير (بلغ {Number(review.percentage)}%)
           </Link>
+        )}
+        {review.status !== "IN_PROGRESS" && (
+          <div className="mt-2">
+            <DeleteResultButton
+              sessionId={params.id}
+              studentName={review.studentName}
+              windowClosed={exam.quiz.availableUntil != null && exam.quiz.availableUntil.getTime() < Date.now()}
+              redirectTo={`/teacher/quizzes/${exam.quizId}/results`}
+            />
+          </div>
         )}
       </div>
       <div className="space-y-5">

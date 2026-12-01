@@ -2,6 +2,7 @@
 // تفاصيل نتائج اختبار: جلسات الطلاب ودرجاتهم.
 import { agoArabic } from "@/lib/relativeTime";
 import EndSessionButton from "@/components/teacher/EndSessionButton";
+import DeleteResultButton from "@/components/teacher/DeleteResultButton";
 import { isStaleSession } from "@/lib/staleSession";
 import { parseSettings } from "@/lib/exam";
 import { eligibleForTeacherCertificate } from "@/lib/certificate";
@@ -272,6 +273,11 @@ export default async function QuizResultsPage(
                             ✓ تمّ التصحيح
                           </span>
                         )}
+                        <DeleteResultButton
+                          sessionId={s.id}
+                          studentName={`${s.student.firstName} ${s.student.lastName}`}
+                          windowClosed={quiz.availableUntil != null && quiz.availableUntil.getTime() < nowMs}
+                        />
                       </span>
                     )}
                   </td>

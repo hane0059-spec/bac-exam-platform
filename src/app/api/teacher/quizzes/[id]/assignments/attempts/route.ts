@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getTeacherSession } from "@/lib/teacher";
 import { ownedQuiz } from "@/lib/teacherQuiz";
+import { afterResultsRemoved } from "@/lib/sessionDeletion";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -95,5 +96,9 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
       data: { extraAttempts: 0 },
     }),
   ]);
+  // تحليلات التقدّم تُعاد من الإجابات الباقية، ويُشعَر الطالب (كحذف محاولة واحدة).
+  if (ids.length > 0) {
+    await afterResultsRemoved({ studentId, quizId: quiz.id, quizTitle: quiz.title, all: true });
+  }
   return NextResponse.json({ reset: true });
 }

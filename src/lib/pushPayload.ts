@@ -40,6 +40,7 @@ export const PUSH_BODY_BY_TYPE: Record<string, string> = {
   student_message_reply: "ردّ جديد من مدرّسك على رسالتك",
   parent_message_reply: "ردّ جديد من المدرّس على رسالتك",
   password_reset: "تغيّرت كلمة سرّ حسابك",
+  RESULT_RESET: "أتاح لك مدرّسك إعادة اختبار",
   LINK_REQUEST: "مدرّس يطلب إضافتك — بانتظار موافقتك",
   LINK_ACCEPTED: "تمّت الموافقة على طلب إضافة طالب",
   LINK_REJECTED: "لم تتمّ الموافقة على طلب إضافة طالب",
