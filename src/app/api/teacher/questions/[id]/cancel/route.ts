@@ -9,6 +9,7 @@ import { createNotifications } from "@/lib/notifications";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60; // إعادة حساب جلسات صفّ كامل
 
 const schema = z.object({ isCancelled: z.boolean() });
 

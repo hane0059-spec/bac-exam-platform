@@ -10,6 +10,7 @@ import QuestionForm, {
 } from "@/components/teacher/QuestionForm";
 import { getTeacherSubjectTree } from "@/lib/teacher";
 import { getTeacherKeyboard } from "@/lib/teacherKeyboard";
+import CancelQuestionPanel from "@/components/teacher/CancelQuestionPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +39,19 @@ export default async function EditQuestionPage(
   });
   if (!q || q.creatorId !== session.sub || !q.isActive) notFound();
 
+  // أثر الإلغاء: اختبارات يردّ فيها السؤال وطلاب لهم نتيجة منتهية عليها.
+  const quizRows = await prisma.quizNode.findMany({
+    where: { questionId: q.id, nodeType: "QUESTION" },
+    select: { quizId: true },
+  });
+  const quizIds = [...new Set(quizRows.map((n) => n.quizId))];
+  const finished = quizIds.length
+    ? await prisma.examSession.findMany({
+        where: { quizId: { in: quizIds }, status: { in: ["COMPLETED", "TIMED_OUT"] } },
+        select: { studentId: true },
+        distinct: ["studentId"],
+      })
+    : [];
   const subjects = await getTeacherSubjectTree(session.sub);
   const customKeyboard = await getTeacherKeyboard(session.sub);
 
@@ -82,6 +96,12 @@ export default async function EditQuestionPage(
         subjects={subjects}
         initial={initial}
         customKeyboard={customKeyboard}
+      />
+      <CancelQuestionPanel
+        questionId={q.id}
+        cancelled={q.isCancelled}
+        quizzes={quizIds.length}
+        students={finished.length}
       />
     </DashboardShell>
   );
