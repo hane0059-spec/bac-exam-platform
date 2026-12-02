@@ -18,6 +18,7 @@ const HEADERS = [
   "العنوان",
   "كلمة السرّ",
   "المجموعة",
+  "رمز الطالب",
 ];
 
 interface Quiz {
@@ -42,8 +43,16 @@ interface Result {
   quizTitle: string;
   created: Created[];
   reused: { name: string; identifier: string }[];
+  linked?: { row: number; code: string; status: "sent" | "pending" | "enrolled" | "already" }[];
   errors: { row: number; reason: string }[];
 }
+
+const LINK_STATUS_LABEL: Record<string, string> = {
+  sent: "أُرسل الطلب — بانتظار موافقة الطالب",
+  pending: "طلب سابق ما زال بانتظار الموافقة",
+  enrolled: "طالبك أصلاً — سُجِّل في المادة",
+  already: "مسجَّل في هذه المادة سابقاً",
+};
 
 export default function ExternalImport({
   quizzes,
@@ -230,7 +239,9 @@ export default function ExternalImport({
             <p className="mt-1">
               الإجباري: الاسم الأول، الأخير، اسم الأب، الجنس (ذكر/أنثى). الباقي
               اختياري. كلمة السرّ تُولَّد تلقائياً إن تُركت فارغة.{subjects &&
-                " عمود «المجموعة» (الأخير) يضع كل طالب في مجموعته؛ وإن تُرك فارغاً تُطبَّق المجموعة المكتوبة أعلاه."}
+                " عمود «المجموعة» يضع كل طالب في مجموعته؛ وإن تُرك فارغاً تُطبَّق المجموعة المكتوبة أعلاه."}
+              {subjects &&
+                " عمود «رمز الطالب» (الأخير): لطالب لديه حساب في المنصّة — اكتب رمزه فقط (مثل S-1002 أو 1002) واترك بقيّة أعمدة السطر فارغة، فيُرسَل له طلب إضافة ولا يُضاف إلا بموافقته."}
             </p>
             <div className="mt-2">
               <a
@@ -265,7 +276,8 @@ export default function ExternalImport({
             </h3>
             <p className="mt-1 text-sm text-ink/70">
               أُنشئ {result.created.length} · أُعيد استخدام {result.reused.length}{" "}
-              · أخطاء {result.errors.length}
+              {result.linked && result.linked.length > 0 && <> · طلبات إضافة {result.linked.length}</>}
+              {" "}· أخطاء {result.errors.length}
             </p>
           </div>
 
@@ -308,6 +320,22 @@ export default function ExternalImport({
                   </tbody>
                 </table>
               </div>
+            </div>
+          )}
+
+          {result.linked && result.linked.length > 0 && (
+            <div className="card p-5">
+              <h4 className="mb-2 font-medium">طلبات إضافة طلاب موجودين (بحسب الرمز)</h4>
+              <ul className="space-y-1 text-sm text-ink/70">
+                {result.linked.map((l) => (
+                  <li key={l.row}>
+                    صفّ {l.row} — <bdi dir="ltr">{l.code}</bdi>: {LINK_STATUS_LABEL[l.status] ?? l.status}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-ink/50">
+                لا نكشف هل الرمز لطالب موجود أم لا؛ يظهر الطالب في قائمتك متى وافق (طلباتك المعلّقة في «طلابي»).
+              </p>
             </div>
           )}
 

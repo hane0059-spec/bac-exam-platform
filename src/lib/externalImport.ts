@@ -8,6 +8,8 @@ import { Readable } from "stream";
 // 0 الاسم الأول | 1 الاسم الأخير | 2 اسم الأب | 3 اسم الأم | 4 الجنس |
 // 5 الصفّ | 6 البريد | 7 هاتف الطالب | 8 هاتف ولي الأمر | 9 العنوان | 10 كلمة السرّ |
 // 11 المجموعة (اختياري، يستعملها استيراد المدرّس فقط؛ مُلحَق آخراً فتبقى ملفّات القالب القديمة صالحة)
+// 12 رمز الطالب (اختياري، استيراد المدرّس فقط): سطر فيه رمز طالب موجود يصير **طلب إضافة بموافقة الطالب** بدل إنشاء حساب،
+//    ولا تلزمه بقية الأعمدة (إلا المجموعة إن أُريدت). مُلحَق آخراً لتبقى القوالب القديمة صالحة.
 export const TEMPLATE_HEADERS = [
   "الاسم الأول",
   "الاسم الأخير",
@@ -21,6 +23,7 @@ export const TEMPLATE_HEADERS = [
   "العنوان",
   "كلمة السرّ",
   "المجموعة",
+  "رمز الطالب",
 ];
 
 const COLS = TEMPLATE_HEADERS.length;
@@ -118,6 +121,11 @@ export function parseGender(v: string): "MALE" | "FEMALE" | null {
 /** كلمة سرّ مؤقّتة للطالب: أحرف صغيرة وأرقام واضحة بلا متشابهات (انظر studentCredentials). */
 export function randomPassword(len = 6): string {
   return generateStudentPassword(len);
+}
+
+/** رمز الطالب المكتوب في الصفّ الخام (فارغ إن لم يُكتب). */
+export function rowStudentCode(cells: string[]): string {
+  return (cells[12] ?? "").replace(BIDI_MARKS, "").trim();
 }
 
 export interface ParsedRow {

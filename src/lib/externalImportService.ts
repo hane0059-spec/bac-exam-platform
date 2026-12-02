@@ -4,10 +4,14 @@ import { Prisma } from "@prisma/client";
 import { hashPasswordFor } from "@/lib/passwords";
 import { prisma } from "@/lib/prisma";
 import { nextStudentCode } from "@/lib/teacherStudents";
+import { checkRateLimit } from "@/lib/rateLimit";
+import { canonicalStudentCode } from "@/lib/linkRequestShared";
+import { createLinkRequest } from "@/lib/linkRequest";
 import {
   parseStudentsFile,
   validateRow,
   randomPassword,
+  rowStudentCode,
 } from "@/lib/externalImport";
 
 export interface ImportResult {
@@ -20,6 +24,8 @@ export interface ImportResult {
     grade: string;
   }[];
   reused: { name: string; identifier: string }[];
+  /** أسطر «رمز الطالب»: طلبات إضافة لطلاب موجودين (بلا أسماء — لا يُكشف وجود الرمز). */
+  linked: { row: number; code: string; status: "sent" | "pending" | "enrolled" | "already" }[];
   errors: { row: number; reason: string }[];
 }
 
@@ -70,10 +76,38 @@ export async function runExternalImport(opts: {
     return { ok: false, error: "لا صفوف بيانات في الملف" };
   }
 
-  const result: ImportResult = { created: [], reused: [], errors: [] };
+  const result: ImportResult = { created: [], reused: [], linked: [], errors: [] };
 
   for (let i = 0; i < rows.length; i++) {
     const rowNum = i + 2;
+
+    // سطر فيه رمز طالب موجود ⇒ طلب إضافة بموافقته (لا حساب جديد)، ولا تلزمه بقية الأعمدة.
+    const codeCell = rowStudentCode(rows[i]);
+    if (codeCell) {
+      if (!enroll) {
+        result.errors.push({ row: rowNum, reason: "عمود «رمز الطالب» خاصّ باستيراد المدرّس" });
+        continue;
+      }
+      const code = canonicalStudentCode(codeCell);
+      if (!code) {
+        result.errors.push({ row: rowNum, reason: "رمز طالب غير صالح (مثال: S-1002 أو 1002)" });
+        continue;
+      }
+      // الحدّ نفسه المفروض على «إضافة طالب برمزه» فلا يُتحايَل عليه بالملف.
+      if (!checkRateLimit(`linkreq:${enroll.teacherId}`, 40, 60 * 60 * 1000)) {
+        result.errors.push({ row: rowNum, reason: "طلبات كثيرة، أعِد المحاولة بعد قليل" });
+        continue;
+      }
+      const link = await createLinkRequest(enroll.teacherId, {
+        code,
+        subjectId: enroll.subjectId,
+        groupName: ((rows[i][11] ?? "").trim().slice(0, 60) || enroll.groupName || null) as string | null,
+      });
+      if (!link.ok) result.errors.push({ row: rowNum, reason: link.error });
+      else result.linked.push({ row: rowNum, code, status: link.status });
+      continue;
+    }
+
     const v = validateRow(rows[i]);
     if (!v.ok) {
       result.errors.push({ row: rowNum, reason: v.reason });
