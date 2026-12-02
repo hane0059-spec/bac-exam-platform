@@ -21,8 +21,11 @@ export interface CardsOptions {
   /** سطر سياق أعلى كل صفحة (مثل: الصفّ العاشر — علم الأحياء). */
   contextLine?: string;
   teacherName?: string;
-  /** TEACHER: بطاقة مدرّس (رمز المدرّس، وكلمة السرّ حسّاسة لحالة الأحرف)؛ الافتراضي طالب. */
-  role?: "TEACHER";
+  /**
+   * TEACHER: بطاقة مدرّس (رمز المدرّس، وكلمة السرّ حسّاسة لحالة الأحرف). PARENT: بطاقة وليّ أمر («اسم الدخول» =
+   * بريده أو اسمه الكامل في حقل `studentCode`). الافتراضي طالب.
+   */
+  role?: "TEACHER" | "PARENT";
 }
 
 export function escapeHtml(s: string): string {
@@ -68,12 +71,14 @@ function cardHtml(c: CredentialCard, qrSvg: string, o: CardsOptions, host: strin
           .join(" · ")
       : o.role === "TEACHER"
         ? "بطاقة دخول مدرّس"
-        : "بطاقة دخول طالب"
+        : o.role === "PARENT"
+          ? "بطاقة دخول وليّ أمر"
+          : "بطاقة دخول طالب"
   }</span></div>
 <div class="body">
 <div class="info">
 <div class="nm">${escapeHtml(c.name)}</div>
-<div class="row"><span>${o.role === "TEACHER" ? "رمز المدرّس" : "رمز الطالب"}</span><bdi class="v">${escapeHtml(c.studentCode)}</bdi></div>
+<div class="row"><span>${o.role === "TEACHER" ? "رمز المدرّس" : o.role === "PARENT" ? "اسم الدخول" : "رمز الطالب"}</span><bdi class="v">${escapeHtml(c.studentCode)}</bdi></div>
 <div class="row"><span>كلمة السرّ</span><bdi class="v">${escapeHtml(c.password)}</bdi></div>
 <div class="row"><span>الرابط</span><bdi class="u">${escapeHtml(host)}</bdi></div>
 </div>
@@ -83,7 +88,9 @@ function cardHtml(c: CredentialCard, qrSvg: string, o: CardsOptions, host: strin
 <div class="tip">${
     o.role === "TEACHER"
       ? "اكتب الرمز كما هو (مثل " + escapeHtml(c.studentCode) + ") أو بريدك · كلمة السرّ تُكتب بالحروف نفسها تماماً (حسّاسة لحالة الأحرف)"
-      : `يكفي كتابة رقم الرمز (مثل ${escapeHtml(c.studentCode.replace(/^[A-Za-z]+-?/, "") || c.studentCode)}) · لا فرق بين الأحرف الكبيرة والصغيرة في الرمز وكلمة السرّ`
+      : o.role === "PARENT"
+        ? "اكتب اسم الدخول كما هو في البطاقة · كلمة السرّ تُكتب بالحروف نفسها تماماً (حسّاسة لحالة الأحرف)"
+        : `يكفي كتابة رقم الرمز (مثل ${escapeHtml(c.studentCode.replace(/^[A-Za-z]+-?/, "") || c.studentCode)}) · لا فرق بين الأحرف الكبيرة والصغيرة في الرمز وكلمة السرّ`
   }</div>
 </div>`;
 }
@@ -115,13 +122,13 @@ export function buildCredentialCardsHtml(cards: CredentialCard[], o: CardsOption
   const body = pages
     .map(
       (page, i) => `<section class="page">
-<header><span>${o.contextLine ? escapeHtml(o.contextLine) : o.role === "TEACHER" ? "بطاقات دخول المدرّسين" : "بطاقات دخول الطلاب"}</span><span>صفحة ${i + 1} من ${pageCount}</span></header>
+<header><span>${o.contextLine ? escapeHtml(o.contextLine) : o.role === "TEACHER" ? "بطاقات دخول المدرّسين" : o.role === "PARENT" ? "بطاقات دخول أولياء الأمور" : "بطاقات دخول الطلاب"}</span><span>صفحة ${i + 1} من ${pageCount}</span></header>
 <div class="grid">${page.map((c) => cardHtml(c, qrSvg, o, host)).join("\n")}</div>
 <footer>قصّ على الخطوط المنقطة وسلّم كل بطاقة لصاحبها</footer>
 </section>`
     )
     .join("\n");
-  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${o.role === "TEACHER" ? "بطاقات دخول المدرّسين" : "بطاقات دخول الطلاب"}</title>
+  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${o.role === "TEACHER" ? "بطاقات دخول المدرّسين" : o.role === "PARENT" ? "بطاقات دخول أولياء الأمور" : "بطاقات دخول الطلاب"}</title>
 <style>
 @page{size:A4;margin:8mm}
 *{box-sizing:border-box}

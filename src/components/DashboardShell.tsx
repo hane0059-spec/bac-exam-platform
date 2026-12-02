@@ -54,7 +54,8 @@ export default async function DashboardShell({
       .then((u) => {
         if (u?.isActive) touchLastSeen(session.sub, u.lastSeenAt);
         return (
-          (session.role === "STUDENT" || session.role === "TEACHER") && u?.mustChangePassword === true
+          (session.role === "STUDENT" || session.role === "TEACHER" || session.role === "PARENT") &&
+          u?.mustChangePassword === true
         );
       })
       .catch(() => false),

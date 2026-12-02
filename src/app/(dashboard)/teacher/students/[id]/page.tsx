@@ -8,6 +8,9 @@ import { getSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { roleLabel } from "@/lib/gender";
 import AddedStudentPanel from "@/components/teacher/AddedStudentPanel";
+import TeacherStudentParents from "@/components/teacher/TeacherStudentParents";
+import { MAX_PARENTS_PER_STUDENT, parentLoginId } from "@/lib/teacherParents";
+import { getBranding } from "@/lib/branding";
 import { teacherCanManageStudents } from "@/lib/teacher";
 import DashboardShell from "@/components/DashboardShell";
 import StudentAssignQuiz, {
@@ -113,6 +116,27 @@ export default async function TeacherStudentPage(
     inProgress: inProgressQuiz.has(a.quizId),
   }));
 
+  // أولياء الأمر (من إنشاء هذا المدرّس فقط) — لا يُجلَب شيء لغير المُنشئ بإذن إدارة الطلاب.
+  const showParents = canManage && student.createdById === session.sub;
+  const [parentRows, ownParents, branding, me] = showParents
+    ? await Promise.all([
+        prisma.parentLink.findMany({
+          where: { studentId: student.id, parent: { createdById: session.sub } },
+          orderBy: { createdAt: "asc" },
+          select: { parent: { select: { id: true, firstName: true, lastName: true, email: true } } },
+        }),
+        prisma.user.findMany({
+          where: { role: "PARENT", createdById: session.sub, parentLinks: { none: { studentId: student.id } } },
+          orderBy: { firstName: "asc" },
+          take: 200,
+          select: { id: true, firstName: true, lastName: true },
+        }),
+        getBranding(),
+        prisma.user.findUnique({ where: { id: session.sub }, select: { firstName: true, lastName: true } }),
+      ])
+    : [[], [], null, null];
+  const parentTotal = showParents ? await prisma.parentLink.count({ where: { studentId: student.id } }) : 0;
+
   return (
     <DashboardShell session={session}>
       <div className="mb-6">
@@ -161,6 +185,22 @@ export default async function TeacherStudentPage(
             subjectName: e.subject.name,
             groupName: e.groupName ?? "",
           }))}
+        />
+      )}
+
+      {showParents && branding && (
+        <TeacherStudentParents
+          studentId={student.id}
+          studentName={studentName}
+          linked={parentRows.map((r) => ({
+            id: r.parent.id,
+            name: `${r.parent.firstName} ${r.parent.lastName}`,
+            identifier: parentLoginId(r.parent),
+          }))}
+          available={ownParents.map((p) => ({ id: p.id, name: `${p.firstName} ${p.lastName}` }))}
+          maxParents={MAX_PARENTS_PER_STUDENT - (parentTotal - parentRows.length)}
+          brandName={branding.name}
+          teacherName={me ? `${me.firstName} ${me.lastName}` : ""}
         />
       )}
 

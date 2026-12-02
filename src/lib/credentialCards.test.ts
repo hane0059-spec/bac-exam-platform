@@ -89,4 +89,19 @@ describe("credentialCards", () => {
     expect(html).not.toContain("رمز الطالب");
     expect(html).not.toContain("لا فرق بين الأحرف الكبيرة والصغيرة");
   });
+
+  it("بطاقة وليّ الأمر: «اسم الدخول» وتسمية الابن، وبلا نصّ الطالب أو المدرّس", () => {
+    const html = buildCredentialCardsHtml(
+      [{ name: "أبو أحمد", studentCode: "أبو أحمد", password: "k7m2q9xe", group: "وليّ أمر علي" }],
+      { ...opts, loginUrl: "https://www.itqanexam.com/login?role=PARENT", role: "PARENT", teacherName: "أ. سامي" }
+    );
+    expect(html).toContain("اسم الدخول");
+    expect(html).toContain("وليّ أمر علي");
+    expect(html).toContain("بطاقات دخول أولياء الأمور");
+    expect(html).toContain("المدرّس: أ. سامي");
+    expect(html).toContain("حسّاسة لحالة الأحرف");
+    expect(html).not.toContain("رمز الطالب");
+    expect(html).not.toContain("رمز المدرّس");
+    expect(html).not.toContain("لا فرق بين الأحرف الكبيرة والصغيرة");
+  });
 });
