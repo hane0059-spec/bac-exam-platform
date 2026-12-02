@@ -1,7 +1,7 @@
 "use client";
 // src/components/teacher/TeacherStudentParents.tsx
 // أولياء أمر الطالب (من إنشاء هذا المدرّس): إنشاء وليّ وطباعة بطاقة دخوله، ربط وليّ سابق، فكّ الربط، إعادة بطاقة.
-// يظهر فقط للمدرّس المُنشئ بإذن إدارة الطلاب. المدرّس لا يرى أولياء أنشأهم غيره.
+// في صفحة مستقلّة `/teacher/students/[id]/parents` للمدرّس المُنشئ بإذن إدارة الطلاب. المدرّس لا يرى أولياء أنشأهم غيره.
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmButton from "@/components/ConfirmButton";
@@ -121,7 +121,7 @@ export default function TeacherStudentParents({
   const full = linked.length >= maxParents;
 
   return (
-    <div className="card mt-5 space-y-4 p-5">
+    <div className="card max-w-2xl space-y-4 p-5">
       <div>
         <h3 className="font-display font-semibold">أولياء الأمر</h3>
         <p className="mt-1 text-sm text-ink/60">
